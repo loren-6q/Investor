@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Alpha Investor Dashboard</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <style>
+        body { background-color: #020617; color: #f1f5f9; font-family: system-ui, -apple-system, sans-serif; }
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel" data-type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+        import { getFirestore, doc, setDoc, onSnapshot, updateDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+
+        const { useState, useEffect, useMemo } = React;
+
+        // Ensure App ID is available for Canvas environment compatibility
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'savvy-investor-tracker';
+
+        // --- SVG ICONS COMPONENT (Replaces Lucide to work without a bundler) ---
+        const Icon = ({ name, className = "w-5 h-5" }) => {
+            const icons = {
+                settings: <g><path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></g>,
+                trash: <path strokeLinecap="round" strokeLinejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" />,
+                refresh: <path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />,
+                chevronDown: <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />,
+                chevronRight: <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />,
+                clipboard: <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25zM6.75 12h.008v.008H6.75V12zm0 3h.008v.008H6.75V15zm0 3h.008v.008H6.75V18z" />,
+                alert: <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />,
+                globe: <path strokeLinecap="round" strokeLinejoin="round" d="M12 21a9.004 9.004 0 008.716-6.747M12 21a9.004 9.004 0 01-8.716-6.747M12 21c2.485 0 4.5-4.03 4.5-9S14.485 3 12 3m0 18c-2.485 0-4.5-4.03-4.5-9S9.515 3 12 3m0 0a8.997 8.997 0 017.843 4.582M12 3a8.997 8.997 0 00-7.843 4.582m15.686 0A11.953 11.953 0 0112 10.5c-2.998 0-5.74-1.1-7.843-2.918m15.686 0A8.959 8.959 0 0121 12c0 .778-.099 1.533-.284 2.253m0 0A17.919 17.919 0 0112 16.5c-3.162 0-6.133-.815-8.716-2.247m0 0A9.015 9.015 0 013 12c0-1.605.42-3.113 1.157-4.418" />,
+                briefcase: <path strokeLinecap="round" strokeLinejoin="round" d="M20.25 14.15v4.25c0 1.094-.787 2.036-1.872 2.18-2.087.277-4.216.42-6.378.42s-4.291-.143-6.378-.42c-1.085-.144-1.872-1.086-1.872-2.18v-4.25m16.5 0a2.18 2.18 0 00.75-1.661V8.706c0-1.081-.768-2.015-1.837-2.175a48.114 48.114 0 00-3.413-.387m4.5 8.006c-.194.165-.42.295-.673.38A23.978 23.978 0 0112 15.75c-2.648 0-5.195-.429-7.577-1.22a2.016 2.016 0 01-.673-.38m0 0A2.18 2.18 0 013 12.489V8.706c0-1.081.768-2.015 1.837-2.175a48.111 48.111 0 013.413-.387m7.5 0V5.25A2.25 2.25 0 0013.5 3h-3a2.25 2.25 0 00-2.25 2.25v.894m7.5 0a48.667 48.667 0 00-7.5 0M12 12.75h.008v.008H12v-.008z" />,
+                heart: <path strokeLinecap="round" strokeLinejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12z" />,
+                up: <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 18L9 11.25l4.306 4.307a11.95 11.95 0 015.814-5.519l2.74-1.22m0 0l-5.94-2.28m5.94 2.28l-2.28 5.941" />,
+                plus: <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />,
+                check: <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />,
+                x: <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />,
+                sort: <path strokeLinecap="round" strokeLinejoin="round" d="M3 7.5L7.5 3m0 0L12 7.5M7.5 3v13.5m13.5 0L16.5 21m0 0L12 16.5m4.5 4.5V7.5" />
+            };
+            return (
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className={className}>
+                    {icons[name]}
+                </svg>
+            );
+        };
+
+        // --- FIREBASE CONFIGURATION (REPLACE WITH YOUR LIVE CREDENTIALS LATER) ---
+        const MY_LIVE_FIREBASE_CONFIG = {
+            apiKey: "AIzaSyDdyO4pvkBsmSedW_m1NPYOJiKPPwRqruU",
+            authDomain: "investments6q.firebaseapp.com",
+            projectId: "investments6q",
+            storageBucket: "investments6q.firebasestorage.app",
+            messagingSenderId: "691438872014",
+            appId: "1:691438872014:web:b8d2c8649a98272e39f79f"
+        };
+
+        // --- MAIN APPLICATION ---
+        const App = () => {
+            const [firebaseApp, setFirebaseApp] = useState(null);
+            const [db, setDb] = useState(null);
+            const [user, setUser] = useState(null);
+            
+            // App State
+            const [portfolio, setPortfolio] = useState([]);
+            const [accounts, setAccounts] = useState([
+                { id: 'roth', name: 'Roth IRA', icon: 'purple' },
+                { id: 'main', name: 'Main Account', icon: 'blue' },
+                { id: 'daughter', name: 'Lily Account', icon: 'rose' }
+            ]);
+            const [prices, setPrices] = useState({});
+            const [view, setView] = useState('dashboard');
+            const [expandedTickers, setExpandedTickers] = useState(new Set());
+            const [importText, setImportText] = useState('');
+            const [importTicker, setImportTicker] = useState('');
+            const [importAccount, setImportAccount] = useState('roth');
+            const [isRefreshing, setIsRefreshing] = useState(false);
+            
+            // Settings State
+            const [newAccountName, setNewAccountName] = useState('');
+            const [isAddingAccount, setIsAddingAccount] = useState(false);
+            
+            // Sorting State
+            const [sortConfig, setSortConfig] = useState({ key: 'totalValue', direction: 'desc' });
+
+            // Initialize Firebase
+            useEffect(() => {
+                try {
+                    // Use Canvas environment config if here, otherwise use the hardcoded config for GitHub
+                    const configToUse = (typeof __firebase_config !== 'undefined' && __firebase_config) 
+                        ? JSON.parse(__firebase_config) 
+                        : MY_LIVE_FIREBASE_CONFIG;
+                        
+                    const app = initializeApp(configToUse);
+                    const auth = getAuth(app);
+                    const database = getFirestore(app);
+                    setFirebaseApp(app);
+                    setDb(database);
+
+                    // Use custom token for Canvas preview, or anonymous auth for your live GitHub site
+                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                        signInWithCustomToken(auth, __initial_auth_token).catch(e => console.error(e));
+                    } else {
+                        signInAnonymously(auth).catch(e => console.error("Auth error:", e));
+                    }
+                    
+                    const unsubscribe = onAuthStateChanged(auth, (u) => setUser(u));
+                    return () => unsubscribe();
+                } catch (e) {
+                    console.error("Firebase init failed. Did you update MY_LIVE_FIREBASE_CONFIG?", e);
+                }
+            }, []);
+
+            // Helper to get proper Firestore document reference (works in Canvas & live)
+            const getPortfolioDoc = () => {
+                return doc(db, 'artifacts', appId, 'users', user.uid, 'data', 'portfolio');
+            };
+
+            // Sync Data
+            useEffect(() => {
+                if (!user || !db) return;
+                const portfolioDoc = getPortfolioDoc();
+                const unsubscribe = onSnapshot(portfolioDoc, (snapshot) => {
+                    if (snapshot.exists()) {
+                        const data = snapshot.data();
+                        setPortfolio(data.holdings || []);
+                        if (data.accounts) setAccounts(data.accounts);
+                        if (data.priceOverrides) setPrices(data.priceOverrides);
+                    }
+                }, (err) => console.error("Firestore Error:", err));
+                return () => unsubscribe();
+            }, [user, db]);
+
+            // Market Data Fetch (Includes 1W / 1M Historical)
+            const fetchMarketData = async () => {
+                if (portfolio.length === 0) return;
+                setIsRefreshing(true);
+                
+                const uniqueTickers = [...new Set(portfolio.map(h => h.ticker))];
+                const newPrices = { ...prices };
+
+                try {
+                    const symbols = uniqueTickers.join(',');
+                    // Fetch Current Quotes
+                    const quoteRes = await fetch(`https://query1.finance.yahoo.com/v7/finance/quote?symbols=${symbols}`);
+                    if (quoteRes.ok) {
+                        const quoteData = await quoteRes.json();
+                        quoteData?.quoteResponse?.result?.forEach(quote => {
+                            newPrices[quote.symbol] = {
+                                ...newPrices[quote.symbol],
+                                current: quote.regularMarketPrice,
+                                prev: quote.regularMarketPreviousClose,
+                                name: quote.shortName
+                            };
+                        });
+                    }
+
+                    // Attempt to fetch 1-month history for 1W/1M calculations
+                    for (const sym of uniqueTickers) {
+                        try {
+                            const histRes = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${sym}?interval=1d&range=1mo`);
+                            if (histRes.ok) {
+                                const histData = await histRes.json();
+                                const closePrices = histData.chart.result[0].indicators.quote[0].close;
+                                // Filter out nulls
+                                const validCloses = closePrices.filter(p => p !== null);
+                                if (validCloses.length > 0) {
+                                    const len = validCloses.length;
+                                    // ~5 trading days ago for 1 Week
+                                    const weekAgoPrice = len >= 5 ? validCloses[len - 6] : validCloses[0]; 
+                                    // ~20 trading days ago for 1 Month
+                                    const monthAgoPrice = validCloses[0]; 
+                                    
+                                    newPrices[sym] = {
+                                        ...newPrices[sym],
+                                        weekAgo: weekAgoPrice,
+                                        monthAgo: monthAgoPrice
+                                    };
+                                }
+                            }
+                        } catch (e) {
+                            console.warn(`Could not fetch history for ${sym}`);
+                        }
+                    }
+
+                    setPrices(newPrices);
+                } catch (error) {
+                    console.warn("Market fetch failed, using manual data", error);
+                } finally {
+                    setIsRefreshing(false);
+                }
+            };
+
+            useEffect(() => {
+                if (portfolio.length > 0) fetchMarketData();
+                const interval = setInterval(fetchMarketData, 60000 * 5); // 5 min refresh
+                return () => clearInterval(interval);
+            }, [portfolio.length]);
+
+            const calculateCAGR = (cost, current, purchaseDate) => {
+                if (!cost || !current || cost <= 0) return 0;
+                const years = (new Date() - new Date(purchaseDate)) / (1000 * 60 * 60 * 24 * 365.25);
+                if (years <= 0.01) return 0; 
+                const cagr = (Math.pow(current / cost, 1 / years) - 1) * 100;
+                return isFinite(cagr) ? cagr : 0;
+            };
+
+            const processedData = useMemo(() => {
+                const accountGroups = {};
+                
+                portfolio.forEach(h => {
+                    const p = prices[h.ticker];
+                    const priceToUse = p?.current || (h.importedValue / h.shares) || 0;
+                    const prevPriceToUse = p?.prev || priceToUse;
+                    const weekPriceToUse = p?.weekAgo || priceToUse;
+                    const monthPriceToUse = p?.monthAgo || priceToUse;
+
+                    const shares = h.shares || 0;
+                    const costBasis = h.costBasis || 0;
+                    const currentValue = shares * priceToUse;
+                    const prevValue = shares * prevPriceToUse;
+                    
+                    const dayGain = currentValue - prevValue;
+                    const totalGain = currentValue - (shares * costBasis);
+                    const cagr = calculateCAGR(costBasis, priceToUse, h.purchaseDate);
+                    
+                    const weekGainPct = weekPriceToUse > 0 ? ((priceToUse - weekPriceToUse) / weekPriceToUse) * 100 : 0;
+                    const monthGainPct = monthPriceToUse > 0 ? ((priceToUse - monthPriceToUse) / monthPriceToUse) * 100 : 0;
+
+                    const accId = h.account || 'main';
+                    if (!accountGroups[accId]) accountGroups[accId] = { id: accId, tickers: {} };
+
+                    if (!accountGroups[accId].tickers[h.ticker]) {
+                        accountGroups[accId].tickers[h.ticker] = {
+                            ticker: h.ticker,
+                            totalValue: 0,
+                            totalCost: 0,
+                            totalDayGain: 0,
+                            totalGain: 0,
+                            shares: 0,
+                            weekGainPct,
+                            monthGainPct,
+                            prevPrice: prevPriceToUse,
+                            currentPrice: priceToUse,
+                            lots: []
+                        };
+                    }
+                    
+                    const t = accountGroups[accId].tickers[h.ticker];
+                    t.totalValue += currentValue;
+                    t.totalCost += (shares * costBasis);
+                    t.totalDayGain += dayGain;
+                    t.totalGain += totalGain;
+                    t.shares += shares;
+                    t.lots.push({ ...h, currentValue, prevValue, dayGain, totalGain, cagr, shares, costBasis });
+                });
+
+                return Object.values(accountGroups).map(acc => {
+                    let tickers = Object.values(acc.tickers).map(g => ({
+                        ...g,
+                        totalGainPct: g.totalCost > 0 ? (g.totalGain / g.totalCost) * 100 : 0,
+                        dayGainPct: (g.totalValue - g.totalDayGain) > 0 ? (g.totalDayGain / (g.totalValue - g.totalDayGain)) * 100 : 0,
+                        avgCagr: g.lots.reduce((accValue, l) => accValue + ((l.cagr || 0) * (l.currentValue / (g.totalValue || 1))), 0)
+                    }));
+
+                    // --- SORTING LOGIC ---
+                    tickers = tickers.sort((a, b) => {
+                        let valA = a[sortConfig.key];
+                        let valB = b[sortConfig.key];
+                        
+                        // Handle string comparisons (Ticker)
+                        if (typeof valA === 'string') {
+                            return sortConfig.direction === 'asc' ? valA.localeCompare(valB) : valB.localeCompare(valA);
+                        }
+                        
+                        // Handle numeric comparisons
+                        return sortConfig.direction === 'asc' ? valA - valB : valB - valA;
+                    });
+
+                    return {
+                        ...acc,
+                        tickers,
+                        totalValue: tickers.reduce((s, t) => s + (t.totalValue || 0), 0),
+                        totalDayGain: tickers.reduce((s, t) => s + (t.totalDayGain || 0), 0),
+                        totalGain: tickers.reduce((s, t) => s + (t.totalGain || 0), 0),
+                        totalCost: tickers.reduce((s, t) => s + (t.totalCost || 0), 0)
+                    };
+                });
+            }, [portfolio, prices, sortConfig]);
+
+            const handleSort = (key) => {
+                setSortConfig(prev => ({
+                    key,
+                    direction: prev.key === key && prev.direction === 'desc' ? 'asc' : 'desc'
+                }));
+            };
+
+            const SortIcon = ({ columnKey }) => {
+                if (sortConfig.key !== columnKey) return <Icon name="sort" className="w-3 h-3 inline ml-1 opacity-30" />;
+                return <Icon name={sortConfig.direction === 'desc' ? "chevronDown" : "chevronRight"} className={`w-3 h-3 inline ml-1 text-blue-400 ${sortConfig.direction === 'asc' && '-rotate-90'}`} />;
+            };
+
+            const handleSmartPaste = async () => {
+                if (!importTicker || !importText || !db || !user) return;
+                const lines = importText.split('\n');
+                const newLots = [];
+                lines.forEach(line => {
+                    const parts = line.trim().split(/\s+/);
+                    if (parts.length >= 7) {
+                        const dateStr = parts[0];
+                        const valueStr = parts[4]?.replace(/[$,]/g, '') || '0';
+                        const qtyStr = parts[5]?.replace(/,/g, '') || '0';
+                        const costTotalStr = parts[parts.length - 1]?.replace(/[$,]/g, '') || '0';
+                        const value = parseFloat(valueStr);
+                        const qty = parseFloat(qtyStr);
+                        const costTotal = parseFloat(costTotalStr);
+                        if (!isNaN(qty) && qty > 0) {
+                            newLots.push({
+                                ticker: importTicker.toUpperCase(),
+                                shares: qty,
+                                costBasis: costTotal > 0 ? (costTotal / qty) : 0,
+                                importedValue: value || 0,
+                                purchaseDate: new Date(dateStr).toISOString(),
+                                source: 'Smart Import',
+                                account: importAccount
+                            });
+                        }
+                    }
+                });
+
+                if (newLots.length > 0) {
+                    try {
+                        const docRef = getPortfolioDoc();
+                        await setDoc(docRef, { holdings: [...portfolio, ...newLots] }, { merge: true });
+                        setImportText('');
+                        setImportTicker('');
+                        setView('dashboard');
+                    } catch (e) {
+                        console.error("Save failed", e);
+                    }
+                }
+            };
+
+            const handleAddAccount = async () => {
+                if (!newAccountName.trim() || !db || !user) return;
+                const newAccount = { 
+                    id: newAccountName.toLowerCase().replace(/\s/g, '-'), 
+                    name: newAccountName.trim(), 
+                    icon: 'blue' 
+                };
+                const updated = [...accounts, newAccount];
+                setAccounts(updated);
+                setNewAccountName('');
+                setIsAddingAccount(false);
+                
+                try {
+                    const docRef = getPortfolioDoc();
+                    await setDoc(docRef, { accounts: updated }, { merge: true });
+                } catch (e) { console.error(e); }
+            };
+
+            const deleteAccount = async (id) => {
+                if (!db || !user) return;
+                const updated = accounts.filter(a => a.id !== id);
+                setAccounts(updated);
+                try {
+                    const docRef = getPortfolioDoc();
+                    await setDoc(docRef, { accounts: updated }, { merge: true });
+                } catch (e) { console.error(e); }
+            };
+
+            const updatePriceOverride = async (ticker, newPrice, prevPrice) => {
+                if (!db || !user) return;
+                const updatedPrices = { 
+                    ...prices, 
+                    [ticker]: { 
+                        current: parseFloat(newPrice) || 0, 
+                        prev: parseFloat(prevPrice) || 0 
+                    } 
+                };
+                setPrices(updatedPrices);
+                try {
+                    const docRef = getPortfolioDoc();
+                    await setDoc(docRef, { priceOverrides: updatedPrices }, { merge: true });
+                } catch (e) { console.error(e); }
+            };
+
+            const deleteLot = async (indexInPortfolio) => {
+                if (!db || !user) return;
+                const newHoldings = [...portfolio];
+                newHoldings.splice(indexInPortfolio, 1);
+                const docRef = getPortfolioDoc();
+                await setDoc(docRef, { holdings: newHoldings }, { merge: true });
+            };
+
+            const toggleExpand = (ticker, accountId) => {
+                const key = `${accountId}-${ticker}`;
+                const next = new Set(expandedTickers);
+                if (next.has(key)) next.delete(key);
+                else next.add(key);
+                setExpandedTickers(next);
+            };
+
+            return (
+                <div className="min-h-screen bg-slate-950 text-slate-100 p-4 md:p-8">
+                    <header className="max-w-[1400px] mx-auto flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
+                        <div className="flex items-center gap-4">
+                            <div>
+                                <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-400 to-emerald-400 bg-clip-text text-transparent italic tracking-tighter">INVESTOR</h1>
+                                <p className="text-slate-400 text-xs tracking-widest uppercase flex items-center gap-2">
+                                    Investment Tracker 
+                                    {isRefreshing ? <span className="text-blue-400 animate-pulse">• Syncing</span> : <span className="text-emerald-500">• Live</span>}
+                                </p>
+                            </div>
+                        </div>
+                        <div className="flex gap-2 bg-slate-900 p-1 rounded-xl border border-slate-800">
+                            <button onClick={() => setView('dashboard')} className={`px-4 py-2 rounded-lg text-sm font-bold transition ${view === 'dashboard' ? 'bg-blue-600 text-white shadow-lg' : 'text-slate-500 hover:text-white'}`}>Portfolio</button>
+                            <button onClick={() => setView('history')} className={`px-4 py-2 rounded-lg text-sm font-bold transition ${view === 'history' ? 'bg-blue-600 text-white shadow-lg' : 'text-slate-500 hover:text-white'}`}>Import</button>
+                            <button onClick={() => setView('settings')} className={`px-4 py-2 rounded-lg text-sm font-bold transition ${view === 'settings' ? 'bg-blue-600 text-white shadow-lg' : 'text-slate-500 hover:text-white'}`}>Config</button>
+                        </div>
+                    </header>
+
+                    <main className="max-w-[1400px] mx-auto">
+                        {view === 'dashboard' ? (
+                            <div className="space-y-12">
+                                {/* Top Stats */}
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                                    <div className="bg-slate-900 border border-slate-800 p-8 rounded-3xl relative overflow-hidden group">
+                                        <p className="text-slate-500 text-xs font-black uppercase tracking-widest mb-2">Portfolio Value</p>
+                                        <h2 className="text-4xl font-black">${(processedData.reduce((acc, curr) => acc + (curr.totalValue || 0), 0)).toLocaleString(undefined, { minimumFractionDigits: 2 })}</h2>
+                                    </div>
+                                    <div className="bg-slate-900 border border-slate-800 p-8 rounded-3xl relative overflow-hidden group">
+                                        <p className="text-slate-500 text-xs font-black uppercase tracking-widest mb-2">Market Delta</p>
+                                        {(() => {
+                                            const dayGain = processedData.reduce((acc, curr) => acc + (curr.totalDayGain || 0), 0);
+                                            const totalVal = processedData.reduce((acc, curr) => acc + (curr.totalValue || 0), 0);
+                                            const pct = (totalVal - dayGain) > 0 ? (dayGain / (totalVal - dayGain)) * 100 : 0;
+                                            return (
+                                                <h2 className={`text-4xl font-black ${dayGain >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                                    {dayGain >= 0 ? '+' : '-'}${Math.abs(dayGain).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                                                    <span className="text-lg ml-3 opacity-60 font-medium">({(pct || 0).toFixed(2)}%)</span>
+                                                </h2>
+                                            );
+                                        })()}
+                                    </div>
+                                    <div className="bg-slate-900 border border-slate-800 p-8 rounded-3xl relative overflow-hidden group">
+                                        <p className="text-slate-500 text-xs font-black uppercase tracking-widest mb-2">Total Yield</p>
+                                        {(() => {
+                                            const gain = processedData.reduce((acc, curr) => acc + (curr.totalGain || 0), 0);
+                                            const totalCost = processedData.reduce((acc, curr) => acc + (curr.totalCost || 0), 0);
+                                            const totalPct = totalCost > 0 ? (gain / totalCost) * 100 : 0;
+                                            return (
+                                                <h2 className={`text-4xl font-black ${gain >= 0 ? 'text-emerald-400' : 'text-blue-400'}`}>
+                                                    {gain >= 0 ? '+' : '-'}${Math.abs(gain).toLocaleString(undefined, { minimumFractionDigits: 0 })}
+                                                    <span className="text-lg ml-3 opacity-60 font-medium">({(totalPct || 0).toLocaleString()}%)</span>
+                                                </h2>
+                                            );
+                                        })()}
+                                    </div>
+                                </div>
+
+                                {/* Accounts */}
+                                {processedData.sort((a,b) => (b.totalValue || 0) - (a.totalValue || 0)).map(account => (
+                                    <div key={account.id} className="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl">
+                                        <div className="p-6 border-b border-slate-800 bg-slate-800/20 flex justify-between items-center">
+                                            <div className="flex items-center gap-4">
+                                                <div>
+                                                    <h3 className="font-black text-2xl uppercase tracking-tighter">{accounts.find(a => a.id === account.id)?.name || 'Other'}</h3>
+                                                    <div className="flex gap-4 mt-1">
+                                                        <span className="text-[10px] text-slate-500 font-bold uppercase">Balance: ${(account.totalValue || 0).toLocaleString()}</span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div className="overflow-x-auto hide-scrollbar">
+                                            <table className="w-full text-sm">
+                                                <thead>
+                                                    <tr className="bg-slate-950/30 text-slate-500 uppercase text-[10px] font-black tracking-widest cursor-pointer select-none">
+                                                        <th className="px-6 py-4 text-left hover:text-white" onClick={() => handleSort('ticker')}>Asset <SortIcon columnKey="ticker"/></th>
+                                                        <th className="px-6 py-4 text-right hover:text-white" onClick={() => handleSort('currentPrice')}>Price (Prev)</th>
+                                                        <th className="px-6 py-4 text-right hover:text-white" onClick={() => handleSort('totalValue')}>Value <SortIcon columnKey="totalValue"/></th>
+                                                        <th className="px-6 py-4 text-right hover:text-white" onClick={() => handleSort('dayGainPct')}>Day % <SortIcon columnKey="dayGainPct"/></th>
+                                                        <th className="px-6 py-4 text-right hover:text-white" onClick={() => handleSort('weekGainPct')}>1W % <SortIcon columnKey="weekGainPct"/></th>
+                                                        <th className="px-6 py-4 text-right hover:text-white" onClick={() => handleSort('monthGainPct')}>1M % <SortIcon columnKey="monthGainPct"/></th>
+                                                        <th className="px-6 py-4 text-right hover:text-white" onClick={() => handleSort('totalGain')}>Total P/L <SortIcon columnKey="totalGain"/></th>
+                                                        <th className="px-6 py-4 text-right hover:text-white" onClick={() => handleSort('avgCagr')}>CAGR <SortIcon columnKey="avgCagr"/></th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-slate-800/50">
+                                                    {account.tickers.map((g) => (
+                                                        <React.Fragment key={g.ticker}>
+                                                            <tr onClick={() => toggleExpand(g.ticker, account.id)} className="hover:bg-slate-800/40 transition cursor-pointer group">
+                                                                <td className="px-6 py-5">
+                                                                    <div className="flex items-center gap-3">
+                                                                        <div className="opacity-50 group-hover:opacity-100 transition"><Icon name={expandedTickers.has(`${account.id}-${g.ticker}`) ? "chevronDown" : "chevronRight"} className="w-4 h-4 text-white" /></div>
+                                                                        <div>
+                                                                            <div className="font-black text-lg tracking-tighter group-hover:text-blue-400 transition">{g.ticker}</div>
+                                                                            <div className="text-[10px] text-slate-500 font-bold uppercase w-24 truncate">{prices[g.ticker]?.name || 'Asset'}</div>
+                                                                        </div>
+                                                                    </div>
+                                                                </td>
+                                                                <td className="px-6 py-5 text-right font-mono font-bold">
+                                                                    <div>${(g.currentPrice || 0).toFixed(2)}</div>
+                                                                    <div className="text-[10px] text-slate-500 font-medium">Prev: ${(g.prevPrice || 0).toFixed(2)}</div>
+                                                                </td>
+                                                                <td className="px-6 py-5 text-right font-mono font-bold text-lg">${(g.totalValue || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
+                                                                <td className={`px-6 py-5 text-right font-mono font-bold ${g.totalDayGain >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                                                    {g.totalDayGain >= 0 ? '+' : ''}{(g.dayGainPct || 0).toFixed(2)}%
+                                                                </td>
+                                                                <td className={`px-6 py-5 text-right font-mono font-bold ${g.weekGainPct >= 0 ? 'text-emerald-500/80' : 'text-rose-500/80'}`}>
+                                                                    {g.weekGainPct === 0 ? '--' : `${g.weekGainPct > 0 ? '+' : ''}${g.weekGainPct.toFixed(1)}%`}
+                                                                </td>
+                                                                <td className={`px-6 py-5 text-right font-mono font-bold ${g.monthGainPct >= 0 ? 'text-emerald-500/80' : 'text-rose-500/80'}`}>
+                                                                    {g.monthGainPct === 0 ? '--' : `${g.monthGainPct > 0 ? '+' : ''}${g.monthGainPct.toFixed(1)}%`}
+                                                                </td>
+                                                                <td className="px-6 py-5 text-right font-mono">
+                                                                    <div className={g.totalGain >= 0 ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
+                                                                        {g.totalGain >= 0 ? '+' : '-'}${(Math.abs(g.totalGain || 0)).toLocaleString(undefined, { minimumFractionDigits: 0 })}
+                                                                    </div>
+                                                                    <div className="text-[10px] text-slate-600 font-black">{(g.totalGainPct || 0).toLocaleString()}%</div>
+                                                                </td>
+                                                                <td className="px-6 py-5 text-right">
+                                                                    <div className={`inline-flex items-center px-3 py-1 rounded-full text-[10px] font-black ${g.avgCagr > 12 ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-blue-500/10 text-blue-400 border border-blue-500/20'}`}>
+                                                                        {(g.avgCagr || 0).toFixed(1)}% / YR
+                                                                    </div>
+                                                                </td>
+                                                            </tr>
+                                                            {expandedTickers.has(`${account.id}-${g.ticker}`) && g.lots.map((lot, idx) => (
+                                                                <tr key={`${account.id}-${g.ticker}-lot-${idx}`} className="bg-slate-950/60 text-[11px] border-l-4 border-blue-500/50">
+                                                                    <td className="px-14 py-3 text-slate-500 font-bold">LOT: {lot.purchaseDate ? new Date(lot.purchaseDate).toLocaleDateString() : 'N/A'}</td>
+                                                                    <td colSpan="2" className="px-6 py-3 text-right text-slate-400 font-mono">
+                                                                        {(lot.shares || 0).toFixed(4)} UNITS @ ${(lot.costBasis || 0).toFixed(2)}
+                                                                    </td>
+                                                                    <td colSpan="3" className="px-6 py-3 text-center text-slate-600 font-bold uppercase tracking-widest">
+                                                                        LOT VALUE: ${(lot.currentValue || 0).toLocaleString()}
+                                                                    </td>
+                                                                    <td className={`px-6 py-3 text-right ${lot.totalGain >= 0 ? 'text-emerald-600' : 'text-rose-600'} font-bold`}>
+                                                                        {(lot.totalGainPct || 0).toFixed(1)}%
+                                                                    </td>
+                                                                    <td className="px-6 py-3 text-right">
+                                                                        <button onClick={(e) => { e.stopPropagation(); deleteLot(portfolio.findIndex(p => p === lot)); }} className="p-2 hover:bg-rose-500/10 rounded-lg text-slate-800 hover:text-rose-500 transition">
+                                                                            <Icon name="trash" className="w-4 h-4" />
+                                                                        </button>
+                                                                    </td>
+                                                                </tr>
+                                                            ))}
+                                                        </React.Fragment>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        ) : view === 'history' ? (
+                            <div className="space-y-6">
+                                <div className="bg-slate-900 border border-slate-800 p-8 rounded-3xl">
+                                    <div className="flex items-center gap-4 mb-10">
+                                        <div className="p-4 bg-blue-600/20 rounded-2xl"><Icon name="clipboard" className="w-8 h-8 text-blue-400" /></div>
+                                        <div><h2 className="text-2xl font-black text-white uppercase tracking-tighter">Smart Data Ingest</h2><p className="text-slate-400 text-sm">Synchronize your Fidelity history.</p></div>
+                                    </div>
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
+                                        <div>
+                                            <label className="block text-[10px] font-black text-slate-500 mb-3 uppercase tracking-widest">Select Target Bucket</label>
+                                            <div className="grid grid-cols-2 gap-3">
+                                                {accounts.map(acc => (
+                                                    <button key={acc.id} onClick={() => setImportAccount(acc.id)} className={`flex items-center gap-3 p-4 rounded-2xl border-2 transition ${importAccount === acc.id ? 'bg-blue-600 border-blue-400 text-white shadow-xl scale-[1.02]' : 'bg-slate-950 border-slate-800 text-slate-500 hover:border-slate-700'}`}>
+                                                        <span className="text-sm font-black uppercase tracking-tight">{acc.name}</span>
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <label className="block text-[10px] font-black text-slate-500 mb-3 uppercase tracking-widest">Asset Ticker</label>
+                                            <input value={importTicker} onChange={e => setImportTicker(e.target.value)} placeholder="e.g. MSFT" className="w-full bg-slate-950 border-2 border-slate-800 p-4 rounded-2xl focus:border-blue-500 outline-none transition text-2xl font-black uppercase placeholder:text-slate-800" />
+                                        </div>
+                                    </div>
+                                    <div className="mb-8">
+                                        <label className="block text-[10px] font-black text-slate-500 mb-3 uppercase tracking-widest">Paste Data Stream</label>
+                                        <textarea value={importText} onChange={e => setImportText(e.target.value)} placeholder="[Fidelity Table Paste]" className="w-full h-64 bg-slate-950 border-2 border-slate-800 p-5 rounded-2xl focus:border-blue-500 outline-none transition font-mono text-xs leading-relaxed" />
+                                    </div>
+                                    <button onClick={handleSmartPaste} disabled={!importTicker || !importText} className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-30 py-6 rounded-2xl font-black text-xl transition shadow-2xl shadow-blue-900/40 uppercase tracking-tighter">Inject History</button>
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="space-y-12">
+                                <div className="bg-slate-900 border border-slate-800 p-10 rounded-3xl">
+                                    <h2 className="text-2xl font-black mb-1 flex items-center gap-3 uppercase tracking-tighter">Account Management</h2>
+                                    <p className="text-slate-500 text-sm mb-10">Define your investment buckets. These will automatically organize your dashboard.</p>
+                                    
+                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
+                                        {accounts.map(acc => (
+                                            <div key={acc.id} className="bg-slate-950 border border-slate-800 p-6 rounded-3xl flex justify-between items-center group">
+                                                <div className="flex items-center gap-4">
+                                                    <div className="p-3 bg-slate-900 rounded-2xl"><Icon name="briefcase" className="w-4 h-4 text-blue-400" /></div>
+                                                    <span className="font-black uppercase text-sm tracking-tight">{acc.name}</span>
+                                                </div>
+                                                <button onClick={() => deleteAccount(acc.id)} className="opacity-0 group-hover:opacity-100 p-2 hover:bg-rose-500/10 rounded-xl text-rose-500 transition"><Icon name="trash" className="w-4 h-4" /></button>
+                                            </div>
+                                        ))}
+
+                                        {isAddingAccount ? (
+                                            <div className="bg-slate-950 border-2 border-blue-500 p-4 rounded-3xl flex flex-col gap-2">
+                                                <input 
+                                                    autoFocus
+                                                    value={newAccountName}
+                                                    onChange={(e) => setNewAccountName(e.target.value)}
+                                                    placeholder="Account Name..."
+                                                    className="bg-transparent text-white font-bold outline-none"
+                                                    onKeyDown={(e) => e.key === 'Enter' && handleAddAccount()}
+                                                />
+                                                <div className="flex justify-end gap-2">
+                                                    <button onClick={() => setIsAddingAccount(false)} className="p-1 hover:bg-slate-800 rounded"><Icon name="x" className="w-4 h-4 text-slate-500" /></button>
+                                                    <button onClick={handleAddAccount} className="p-1 bg-blue-600 rounded"><Icon name="check" className="w-4 h-4 text-white" /></button>
+                                                </div>
+                                            </div>
+                                        ) : (
+                                            <button 
+                                                onClick={() => setIsAddingAccount(true)}
+                                                className="p-6 border-2 border-dashed border-slate-800 rounded-3xl flex items-center justify-center text-slate-600 hover:border-blue-500 hover:text-blue-500 transition font-black uppercase text-xs"
+                                            >
+                                                <Icon name="plus" className="w-5 h-5 mr-3" /> Add Custom Bucket
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+
+                                <div className="bg-slate-900 border border-slate-800 p-10 rounded-3xl">
+                                    <h2 className="text-2xl font-black mb-6 uppercase tracking-tighter">Manual Price Calibration</h2>
+                                    <p className="text-slate-500 text-sm mb-10">Syncs every 5 min. Adjust manually if needed for private assets.</p>
+                                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                                        {[...new Set(portfolio.map(h => h.ticker))].filter(Boolean).map(ticker => (
+                                            <div key={ticker} className="bg-slate-950 border border-slate-800 p-6 rounded-2xl space-y-4">
+                                                <div className="flex justify-between items-center">
+                                                    <div>
+                                                        <span className="font-black text-lg block">{ticker}</span>
+                                                        <span className="text-[10px] text-slate-500 font-bold uppercase">{prices[ticker]?.name || '---'}</span>
+                                                    </div>
+                                                </div>
+                                                <div className="space-y-3">
+                                                    <div>
+                                                        <label className="text-[10px] font-bold uppercase text-slate-500 tracking-widest">Live Price</label>
+                                                        <input 
+                                                            type="number" 
+                                                            step="any" 
+                                                            placeholder={prices[ticker]?.current || '0'}
+                                                            onBlur={(e) => updatePriceOverride(ticker, e.target.value, prices[ticker]?.prev)} 
+                                                            className="w-full bg-slate-900 border border-slate-800 p-3 rounded-xl text-lg font-bold focus:border-emerald-500 outline-none transition" 
+                                                        />
+                                                    </div>
+                                                    <div>
+                                                        <label className="text-[10px] font-bold uppercase text-slate-500 tracking-widest">Prev Close</label>
+                                                        <input 
+                                                            type="number" 
+                                                            step="any" 
+                                                            placeholder={prices[ticker]?.prev || '0'}
+                                                            onBlur={(e) => updatePriceOverride(ticker, prices[ticker]?.current, e.target.value)} 
+                                                            className="w-full bg-slate-900 border border-slate-800 p-3 rounded-xl text-lg font-bold focus:border-emerald-500 outline-none transition" 
+                                                        />
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </main>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
